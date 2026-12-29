@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alpha Hospital Solutions</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root{color-scheme:light;--bg:#e9ebea;--card:#fff;--ink:#17252e;--steel:#1f4257;--yellow:#f5b700;--line:#c3cbce}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a20;--card:#1a2830;--ink:#e8eef0;--steel:#24506a;--line:#3a4d58}}
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--steel);color:#fff;padding:12px;border-bottom:8px solid;border-image:repeating-linear-gradient(45deg,#f5b700 0 12px,#17252e 12px 24px) 8}
+h1{margin:0;font-size:1.3rem}h2{font-size:1.1rem}main{max-width:900px;margin:auto;padding:10px}
+nav{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+input,select,button,.btn{font:inherit;padding:9px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);max-width:100%}
+button,.btn{cursor:pointer;display:inline-block}.on,.go{background:var(--yellow);color:#17252e;border-color:var(--yellow)}
+.row{background:var(--card);border-left:5px solid var(--steel);padding:8px;margin:6px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row b{flex:1 1 150px}form{display:flex;flex-wrap:wrap;gap:6px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}td,th{border:1px solid var(--line);padding:6px;text-align:left}
+img{width:44px;height:44px;object-fit:cover}
+</style>
+</head>
+<body>
+<header><h1>Alpha Hospital Solutions</h1><a href="https://www.alphahospitalsolutions.com/" target="_blank" rel="noopener" style="color:#f5b700;display:inline-block;padding:6px 0">Visit our website</a><div id="who"></div></header>
+<main id="app"></main>
+<script>
+const ROLES=['Labour','Mason','Painter','Carpenter','Plumber','Electrician','Supervisor','Engineer','Manager','Other'];
+const ITEMS=['Cement (bags)','Steel (kg)','Tiles (boxes)','M sand (units)','P sand (units)','Hollow blocks (nos)','Bricks (nos)','Plumbing pipes (nos)','Taps (nos)','Switches (nos)','Switch boards (nos)','Centering sheets (nos)'];
+const TABS={admin:['Attendance','Workers','Salary','Stock','Setup','Backup'],engineer:['Attendance','Workers','Salary','Stock'],supervisor:['Attendance','Stock']};
+let S={users:[],sites:[],people:[],att:[],adv:[],stock:[],days:30},me=null,tab='Attendance',site='',day=today(),from=today().slice(0,8)+'01',to=today(),db;
+function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+const $=id=>document.getElementById(id), uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const opts=(a,sel)=>a.map(x=>{const[v,t]=Array.isArray(x)?x:[x,x];return`<option value="${esc(v)}" ${v==sel?'selected':''}>${esc(t)}</option>`}).join('');
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=m=>db.transaction('kv',m).objectStore('kv');
+const save=()=>req(store('readwrite').put(S,'S')).catch(()=>alert('Save failed. Phone storage may be full.'));
+const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+
+async function init(){
+  const o=indexedDB.open('alpha',1);o.onupgradeneeded=()=>o.result.createObjectStore('kv');
+  db=await req(o);S=await req(store().get('S'))||S;
+  navigator.storage?.persist?.();
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  await clean();login();
+}
+async function clean(){
+  const limit=Date.now()-S.days*864e5;
+  for(const k of await req(store().getAllKeys()))
+    if(k.startsWith('p:')&&+k.split(':')[1]<limit)await req(store('readwrite').delete(k));
+}
+function login(){
+  me=null;$('who').textContent='';
+  const first=!S.users.length;
+  $('app').innerHTML=`<h2>${first?'Create the admin login':'Log in'}</h2><form onsubmit="doLogin(event)">
+  <input id="u" placeholder="User name" required><input id="p" type="password" placeholder="Password" minlength="6" required><button class="go">${first?'Create admin':'Log in'}</button></form>`;
+}
+async function doLogin(e){
+  e.preventDefault();const n=$('u').value.trim().toLowerCase(),h=await hash(n+':'+$('p').value);
+  if(!S.users.length){S.users.push({id:n,h,role:'admin',site:'',t:Date.now()});await save()}
+  me=S.users.find(x=>x.id===n&&x.h===h);
+  if(!me)return alert('Wrong user name or password');
+  tab='Attendance';site=me.site||S.sites[0]?.id||'';render();
+}
+const siteName=()=>S.sites.find(s=>s.id===site);
+const crew=()=>S.people.filter(p=>p.site===site&&!p.left);
+function go(t){tab=t;render()}
+function render(){
+  $('who').innerHTML=`${esc(me.id)} (${me.role}) <button onclick="login()">Log out</button>`;
+  let h=`<nav>${TABS[me.role].map(t=>`<button class="${t==tab?'on':''}" onclick="go('${t}')">${t}</button>`).join('')}</nav>`;
+  if(me.role==='admin')h+=`<p>Site <select onchange="site=this.value;render()">${opts(S.sites.map(s=>[s.id,s.name]),site)}</select></p>`;
+  else h+=`<p>Site: ${esc(siteName()?.name||'none')}</p>`;
+  if(!siteName()&&!['Setup','Backup'].includes(tab))h+='<p>Add a site in Setup first.</p>';
+  else h+=views[tab]();
+  $('app').innerHTML=h;
+  if(tab==='Attendance')showPhotos();
+}
+const views={
+Attendance(){
+  const boss=me.role!=='supervisor';
+  return `<input type="date" value="${day}" max="${today()}" ${boss?'':'disabled'} onchange="day=this.value;render()">`+
+  (crew().length?ROLES.map(r=>{const list=crew().filter(p=>p.role===r);return list.length?`<h2>${r} (${list.length})</h2>`+list.map(p=>{
+    const a=S.att.find(x=>x.id===p.id+'_'+day)||{};
+    const punch=(k,label)=>a[k]?`<span>${label} ${a[k]} <img data-p="${a[k+'P']||''}" alt=""></span>`:day===today()?`<label class="btn go">${label} selfie<input type="file" accept="image/*" capture="user" hidden onchange="selfie('${p.id}','${k}',this.files[0])"></label>`:'';
+    return `<div class="row"><b>${esc(p.name)}</b>${punch('in','Morning')}${punch('noon','After lunch')}
+    ${boss?`<select onchange="mark('${p.id}','val',+this.value)">${opts([[0,'Absent'],[.5,'Half day'],[1,'Full day']],a.val||0)}</select>`:`<span>${a.val||0} day</span>`}
+    <label>OT hrs <input type="number" min="0" max="12" step="0.5" style="width:75px" value="${a.ot||0}" onchange="mark('${p.id}','ot',+this.value)"></label></div>`}).join(''):''}).join(''):'<p>No workers yet. An engineer or admin can add them in Workers.</p>');
+},
+Workers(){
+  return `<h2>Add new joinee</h2><form onsubmit="addPerson(event)"><input id="n" placeholder="Name" required><input id="ph" placeholder="Phone">
+  <select id="r">${opts(ROLES)}</select><input id="w" type="number" min="0" placeholder="Salary per day ₹" required><input id="o" type="number" min="0" placeholder="OT per hour ₹" required><button class="go">Add worker</button></form>`+
+  crew().map(p=>`<div class="row"><b>${esc(p.name)}</b><span>${p.role}, ₹${p.wage}/day, OT ₹${p.ot}/hr ${esc(p.phone)}</span><button onclick="editPay('${p.id}')">Change salary</button><button onclick="leave('${p.id}')">Mark left</button></div>`).join('');
+},
+Salary(){
+  const all=S.people.filter(p=>p.site===site);
+  const rows=all.map(p=>{
+    const a=S.att.filter(x=>x.pid===p.id&&x.date<=to),m=S.adv.filter(x=>x.pid===p.id&&x.date<=to);
+    const pay=x=>(x.val||0)*x.wage+(x.ot||0)*x.rate,sum=(l,f)=>l.reduce((s,x)=>s+f(x),0),per=a.filter(x=>x.date>=from);
+    const bal=Math.round(sum(a,pay)-sum(m,x=>x.amt));
+    return `<tr><td>${esc(p.name)}${p.left?' (left)':''}</td><td>${sum(per,x=>x.val||0)}</td><td>${sum(per,x=>x.ot||0)}</td><td>${Math.round(sum(per,pay))}</td>
+    <td>${sum(m.filter(x=>x.date>=from&&x.type==='Advance'),x=>x.amt)}</td><td>${bal>=0?'Pay ₹'+bal:'Recover ₹'+-bal}</td></tr>`}).join('');
+  return `<p>From <input type="date" value="${from}" onchange="from=this.value;render()"> to <input type="date" value="${to}" onchange="to=this.value;render()"></p>
+  <div class="scroll"><table><tr><th>Name</th><th>Days</th><th>OT hrs</th><th>Earned ₹</th><th>Advance ₹</th><th>Balance</th></tr>${rows}</table></div>
+  <h2>Enter advance or salary paid</h2><form onsubmit="addMoney(event)"><select id="mp">${opts(all.map(p=>[p.id,p.name]))}</select><select id="mt">${opts(['Advance','Salary paid'])}</select>
+  <input id="ma" type="number" min="1" placeholder="Amount ₹" required><input id="md" type="date" value="${today()}" required><button class="go">Save entry</button></form>`;
+},
+Stock(){
+  const list=S.stock.filter(x=>x.site===site),names=[...new Set([...ITEMS,...list.map(x=>x.item)])];
+  return `<form onsubmit="addStock(event)"><input id="si" list="items" placeholder="Material (pick or type)" required><datalist id="items">${opts(names)}</datalist>
+  <select id="st">${opts(['Used','Received'])}</select><input id="sq" type="number" min="0.01" step="any" placeholder="Quantity" required><input id="sd" type="date" value="${today()}" required><button class="go">Save stock</button></form>
+  <div class="scroll"><table><tr><th>Material</th><th>Received</th><th>Used</th><th>Remaining</th><th>Used today</th></tr>${[...new Set(list.map(x=>x.item))].map(i=>{
+    const q=(t,d)=>list.filter(x=>x.item===i&&x.type===t&&(!d||x.date===d)).reduce((s,x)=>s+x.qty,0);
+    return `<tr><td>${esc(i)}</td><td>${q('Received')}</td><td>${q('Used')}</td><td><b>${+(q('Received')-q('Used')).toFixed(2)}</b></td><td>${q('Used',today())}</td></tr>`}).join('')}</table></div>`;
+},
+Setup(){
+  return `<h2>Add site</h2><form onsubmit="addSite(event)"><input id="sn" placeholder="Site name" required><button class="go">Add site</button></form>
+  ${S.sites.map(s=>`<div class="row"><b>${esc(s.name)}</b><span>${s.lat?s.lat.toFixed(5)+', '+s.lng.toFixed(5):'location not set'}</span><button onclick="setLoc('${s.id}')">I am at this site: set location</button></div>`).join('')}
+  <h2>Add or reset a login</h2><form onsubmit="addUser(event)"><input id="nu" placeholder="User name" required><input id="np" type="password" placeholder="Password" minlength="6" required>
+  <select id="nr">${opts(['supervisor','engineer','admin'])}</select><select id="ns">${opts(S.sites.map(s=>[s.id,s.name]))}</select><button class="go">Save login</button></form>
+  <p>${S.users.map(u=>esc(u.id)+' ('+u.role+')').join(', ')}</p>
+  <h2>Delete selfies after</h2><select onchange="S.days=+this.value;save().then(clean)">${opts([[7,'1 week'],[30,'1 month']],S.days)}</select>`;
+},
+Backup(){
+  return `<h2>Backup</h2><p>Saves all records (not selfies) to a file in Downloads.</p><button class="go" onclick="backup()">Download backup</button>
+  <h2>Import a backup</h2><p>Adds records from another phone. For the same record, the newer one wins.</p><input type="file" accept=".json" onchange="restore(this.files[0])">`;
+}};
+const done=()=>save().then(render);
+const locate=()=>new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,no,{enableHighAccuracy:true,timeout:20000,maximumAge:0}));
+function metres(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742000*Math.asin(Math.sqrt(x))}
+function record(pid){
+  const p=S.people.find(x=>x.id===pid),id=pid+'_'+day;
+  let a=S.att.find(x=>x.id===id);
+  if(!a)S.att.push(a={id,pid,date:day,val:0,ot:0,wage:p.wage,rate:p.ot});
+  a.by=me.id;a.t=Date.now();return a;
+}
+function mark(pid,k,v){record(pid)[k]=v;done()}
+async function selfie(pid,k,file){
+  if(!file)return;
+  const s=siteName();
+  if(!s.lat)return alert('Admin must set this site location in Setup.');
+  if(Date.now()-file.lastModified>120000)return alert('Take a new photo with the camera.');
+  try{
+    const g=(await locate()).coords,d=metres(s.lat,s.lng,g.latitude,g.longitude);
+    if(d>100)return alert(`Not marked: ${Math.round(d)} m from site (GPS accuracy ${Math.round(g.accuracy)} m).`);
+    const img=await createImageBitmap(file),c=document.createElement('canvas');
+    c.width=240;c.height=240*img.height/img.width;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const key='p:'+Date.now()+':'+pid;
+    await req(store('readwrite').put(c.toDataURL('image/jpeg',.6),key));
+    const a=record(pid);a[k]=new Date().toTimeString().slice(0,5);a[k+'P']=key;a[k+'D']=Math.round(d);
+    a.val=(a.in?.5:0)+(a.noon?.5:0);done();
+  }catch(e){alert('Could not mark. Allow location, turn GPS on and try outdoors.')}
+}
+async function showPhotos(){for(const i of document.querySelectorAll('img[data-p]')){const v=i.dataset.p&&await req(store().get(i.dataset.p));if(v)i.src=v;else i.remove()}}
+function addPerson(e){e.preventDefault();S.people.push({id:uid(),site,name:$('n').value.trim(),phone:$('ph').value,role:$('r').value,wage:+$('w').value,ot:+$('o').value,joined:today(),t:Date.now()});done()}
+function editPay(id){const p=S.people.find(x=>x.id===id),w=prompt('New salary per day',p.wage),o=prompt('New OT per hour',p.ot);if(w&&o&&w>=0&&o>=0){Object.assign(p,{wage:+w,ot:+o,t:Date.now()});done()}}
+function leave(id){const p=S.people.find(x=>x.id===id);if(confirm(p.name+' has left?')){p.left=today();p.t=Date.now();done()}}
+function addMoney(e){e.preventDefault();if(!$('mp').value)return;S.adv.push({id:uid(),pid:$('mp').value,type:$('mt').value,amt:+$('ma').value,date:$('md').value,by:me.id,t:Date.now()});done()}
+function addStock(e){
+  e.preventDefault();const item=$('si').value.trim(),type=$('st').value,qty=+$('sq').value;
+  const left=S.stock.filter(x=>x.site===site&&x.item===item).reduce((s,x)=>s+(x.type==='Received'?x.qty:-x.qty),0);
+  if(type==='Used'&&qty>left)return alert('Only '+left+' remaining. Enter received stock first.');
+  S.stock.push({id:uid(),site,item,type,qty,date:$('sd').value,by:me.id,t:Date.now()});done();
+}
+function addSite(e){e.preventDefault();const s={id:uid(),name:$('sn').value.trim(),t:Date.now()};S.sites.push(s);site=s.id;done()}
+async function setLoc(id){try{const g=(await locate()).coords;Object.assign(S.sites.find(s=>s.id===id),{lat:g.latitude,lng:g.longitude,t:Date.now()});alert('Saved. Accuracy '+Math.round(g.accuracy)+' m');done()}catch(e){alert('Turn on GPS and allow location.')}}
+async function addUser(e){
+  e.preventDefault();const id=$('nu').value.trim().toLowerCase(),role=$('nr').value;
+  if(id===me.id&&role!=='admin')return alert('You cannot remove your own admin access.');
+  const u={id,role,site:role==='admin'?'':$('ns').value,h:await hash(id+':'+$('np').value),t:Date.now()};
+  S.users=S.users.filter(x=>x.id!==id).concat(u);done();
+}
+function backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='alpha-backup-'+today()+'.json';a.click()}
+async function restore(f){
+  try{
+    const n=JSON.parse(await f.text());
+    for(const k of ['users','sites','people','att','adv','stock']){
+      const m=new Map(S[k].map(x=>[x.id,x]));
+      for(const x of n[k])if(!m.has(x.id)||x.t>m.get(x.id).t)m.set(x.id,x);
+      S[k]=[...m.values()];
+    }
+    alert('Imported');done();
+  }catch(e){alert('This is not a valid backup file.')}
+}
+init();
+</script>
+</body>
+</html>
